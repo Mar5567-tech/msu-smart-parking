@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MSU Smart Parking - ระบบบริหารจัดการที่จอดรถ มมส.</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap');
+        body { font-family: 'Kanit', sans-serif; scroll-behavior: smooth; }
+        .msu-gradient { background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%); }
+        .card-transition { transition: all 0.3s ease; }
+        .card-transition:hover { transform: translateY(-5px); }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        .map-wrapper { position: relative; width: 100%; height: 350px; border-radius: 1.5rem; overflow: hidden; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; border: 4px solid white; }
+        .toast-feedback { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100; display: none; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+    <div id="saveSpotBar" class="hidden bg-slate-900 text-white py-3 px-4 sticky top-[72px] z-40 shadow-inner">
+        <div class="max-w-6xl mx-auto flex justify-between items-center">
+            <p class="text-sm flex items-center">
+                <i class="fa-solid fa-location-dot text-red-500 mr-2"></i>
+                จอดไว้ที่: <span id="savedText" class="font-bold text-yellow-400 ml-1"></span>
+            </p>
+            <div class="flex gap-2">
+                <button onclick="shareParking()" class="text-[10px] bg-blue-600 px-3 py-1 rounded-lg font-bold">แชร์พิกัด</button>
+                <button onclick="clearSavedSpot()" class="text-[10px] bg-red-500 px-3 py-1 rounded-lg font-bold">ล้างข้อมูล</button>
+            </div>
+        </div>
+    </div>
+
+    <nav class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <div class="w-10 h-10 msu-gradient rounded-lg flex items-center justify-center shadow-sm text-white font-bold text-xl">P</div>
+                <div>
+                    <h1 class="text-xl font-bold text-gray-800 leading-tight tracking-tight">MSU Smart Parking</h1>
+                    <p class="text-[10px] text-gray-400 uppercase font-bold tracking-widest">ระบบช่วยหาที่จอดรถ มมส.</p>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <header class="msu-gradient py-12 px-4 text-center">
+        <h2 id="timeGreeting" class="text-3xl font-bold text-gray-900 mb-2 leading-snug">กำลังเข้าเรียนตึกไหนครับ?</h2>
+        <p id="timeSubGreeting" class="text-gray-800 mb-8 opacity-90 max-w-xl mx-auto font-light">เช็คที่ว่างก่อนไปถึง ช่วยประหยัดเวลาวนรถหาที่จอด</p>
+        <div class="max-w-2xl mx-auto relative">
+            <input type="text" id="searchInput" onkeyup="searchLocation()" 
+                placeholder="พิมพ์ชื่อคณะ เช่น IT, RN, ศึกษาศาสตร์..." 
+                class="w-full px-6 py-4 rounded-2xl shadow-xl border-none outline-none text-lg">
+            <i class="fa-solid fa-magnifying-glass absolute right-6 top-5 text-gray-400"></i>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 py-10">
+        <div class="map-wrapper">
+            <iframe id="msuMap" width="100%" height="100%" style="border:0;" allowfullscreen="" loading="lazy" 
+                src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d15328.71864239856!2d103.2458482!3d16.2368943!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3118893f4164f777%3A0xe677f50275816999!2z4Lih4Lir4Liy4Lin4Li04Lii4Liy4Lil4Lix4Lii4Lih4Lir4Liy4Liq4Liy4Lij4LiE4Liy4Lij4Lih!5e0!3m2!1sth!2sth!4v1710000000000"></iframe>
+        </div>
+
+        <div class="flex flex-wrap gap-2 justify-center mb-10">
+            <button onclick="filterCampus('all')" id="btn-all" class="bg-gray-800 text-white px-6 py-2 rounded-xl shadow-md font-bold transition-all">ทั้งหมด</button>
+            <button onclick="filterCampus('ขามเรียง')" id="btn-new" class="bg-white text-gray-700 px-6 py-2 rounded-xl border font-bold hover:bg-gray-50 transition-all">ม.ใหม่ (ขามเรียง)</button>
+            <button onclick="filterCampus('ในเมือง')" id="btn-old" class="bg-white text-gray-700 px-6 py-2 rounded-xl border font-bold hover:bg-gray-50 transition-all">ม.เก่า (ในเมือง)</button>
+        </div>
+
+        <div id="locationGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+        
+        <div id="noResult" class="hidden text-center py-20 text-gray-400">
+            <p class="text-xl italic font-light">ไม่พบตึกที่คุณค้นหา...</p>
+        </div>
+    </main>
+
+    <div id="feedbackToast" class="toast-feedback w-80 bg-white border-2 border-yellow-400 p-4 rounded-2xl shadow-2xl">
+        <p class="text-sm font-bold text-gray-800 mb-3 text-center">ถึงตึกแล้ว... ที่จอดเต็มหรือยังครับ? 🚗</p>
+        <div class="flex gap-2">
+            <button onclick="sendHeroFeedback()" class="flex-1 bg-red-500 text-white py-2 rounded-lg text-xs font-bold shadow-md active:scale-95 transition-all">🔴 เต็มแล้ว</button>
+            <button onclick="sendHeroFeedback()" class="flex-1 bg-green-500 text-white py-2 rounded-lg text-xs font-bold shadow-md active:scale-95 transition-all">🟢 ยังว่าง</button>
+        </div>
+    </div>
+
+    <script>
+        const buildings = [
+            { id: 1, name: "อาคารราชนครินทร์ (RN)", campus: "ขามเรียง", keyword: "rn" },
+            { id: 2, name: "อาคารสำนักวิทยบริการ A (หอสมุด ม.ใหม่)", campus: "ขามเรียง", keyword: "library" },
+            { id: 3, name: "อาคารสำนักวิทยบริการ B", campus: "ขามเรียง", keyword: "library" },
+            { id: 4, name: "คณะศึกษาศาสตร์ (ED)", campus: "ในเมือง", keyword: "ed" },
+            { id: 5, name: "คณะมนุษยศาสตร์และสังคมศาสตร์ (HS)", campus: "ขามเรียง", keyword: "hs" },
+            { id: 6, name: "คณะแพทยศาสตร์ (MD)", campus: "ในเมือง", keyword: "md" },
+            { id: 7, name: "คณะพยาบาลศาสตร์ (NU)", campus: "ขามเรียง", keyword: "nu" },
+            { id: 8, name: "คณะสาธารณสุขศาสตร์ (PH)", campus: "ขามเรียง", keyword: "ph" },
+            { id: 9, name: "คณะเภสัชศาสตร์ (PS)", campus: "ขามเรียง", keyword: "ps" },
+            { id: 10, name: "คณะสัตวแพทยศาสตร์ (VM)", campus: "ในเมือง", keyword: "vm" },
+            { id: 11, name: "อาคารวิทยาศาสตร์ คณะวิทยาศาสตร์ (SC)", campus: "ขามเรียง", keyword: "sc" },
+            { id: 12, name: "อาคารวิทยาศาสตร์ชีวภาพ คณะวิทยาศาสตร์", campus: "ขามเรียง", keyword: "sc" },
+            { id: 13, name: "อาคารปฏิบัติการกลางทางวิทยาศาสตร์ (SC3)", campus: "ขามเรียง", keyword: "sc3" },
+            { id: 14, name: "คณะเทคโนโลยี (TA)", campus: "ขามเรียง", keyword: "ta" },
+            { id: 15, name: "คณะสิ่งแวดล้อมและทรัพยากรศาสตร์", campus: "ขามเรียง", keyword: "env" },
+            { id: 16, name: "คณะวิทยาการสารสนเทศ (IT)", campus: "ขามเรียง", keyword: "it" },
+            { id: 17, name: "คณะวิศวกรรมศาสตร์ (EN)", campus: "ขามเรียง", keyword: "en" },
+            { id: 18, name: "คณะสถาปัตยกรรมศาสตร์ฯ", campus: "ขามเรียง", keyword: "arch" },
+            { id: 19, name: "คณะการบัญชีและการจัดการ (ACC/MBS)", campus: "ขามเรียง", keyword: "acc mbs" },
+            { id: 20, name: "คณะการท่องเที่ยวและการโรงแรม (THM)", campus: "ในเมือง", keyword: "thm" },
+            { id: 21, name: "วิทยาลัยการเมืองการปกครอง (COP)", campus: "ขามเรียง", keyword: "cop" },
+            { id: 22, name: "คณะศิลปกรรมศาสตร์และวัฒนธรรมศาสตร์", campus: "ขามเรียง", keyword: "fine art" },
+            { id: 23, name: "อาคารวัฒนธรรมศาสตร์ (ม.เก่า)", campus: "ในเมือง", keyword: "cultural" },
+            { id: 24, name: "วิทยาลัยดุริยางคศิลป์ (Music)", campus: "ขามเรียง", keyword: "music" },
+            { id: 25, name: "คณะนิติศาสตร์ (LAW)", campus: "ขามเรียง", keyword: "law" },
+            { id: 26, name: "สถาบันวิจัยวลัยรุกขเวช", campus: "ขามเรียง", keyword: "walai" },
+            { id: 27, name: "อาคารบรมราชกุมารี (สนอ.)", campus: "ขามเรียง", keyword: "admin" },
+            { id: 28, name: "อาคารเฉลิมพระเกียรติ 5 รอบ (ม.เก่า)", campus: "ในเมือง", keyword: "5รอบ" },
+            { id: 29, name: "MSU Space", campus: "ขามเรียง", keyword: "space" }
+        ];
+
+        let currentFilter = 'all';
+
+        function renderCards(data) {
+            const grid = document.getElementById('locationGrid');
+            const noResult = document.getElementById('noResult');
+            const savedSpot = localStorage.getItem('myParkingMSU');
+            const hour = new Date().getHours();
+            const isBusy = hour >= 8 && hour < 16;
+
+            if (data.length === 0) {
+                grid.innerHTML = '';
+                noResult.classList.remove('hidden');
+            } else {
+                noResult.classList.add('hidden');
+                grid.innerHTML = data.map(item => {
+                    let statusText = isBusy ? (item.id % 4 === 0 ? "เต็ม" : "หนาแน่น") : "ว่าง";
+                    let statusColor = isBusy ? (item.id % 4 === 0 ? "bg-red-500" : "bg-orange-500") : "bg-green-500";
+                    let textColor = isBusy ? (item.id % 4 === 0 ? "text-red-600" : "text-orange-600") : "text-green-600";
+
+                    return `
+                        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 card-transition relative flex flex-col">
+                            <div class="absolute top-0 right-0 p-2 text-[10px] uppercase font-bold px-3 py-1 rounded-bl-xl ${item.campus === 'ขามเรียง' ? 'bg-blue-50 text-blue-600' : 'bg-purple-50 text-purple-600'}">
+                                ${item.campus === 'ขามเรียง' ? 'ม.ใหม่' : 'ม.เก่า'}
+                            </div>
+                            <div class="flex items-center text-[11px] mb-2 font-bold uppercase tracking-wider ${textColor}">
+                                <span class="status-dot ${statusColor} animate-pulse"></span> ${statusText}
+                            </div>
+                            <h4 class="text-lg font-bold text-gray-800 mb-6 leading-tight">${item.name}</h4>
+                            
+                            <div class="mt-auto grid grid-cols-4 gap-2">
+                                <button onclick="previewOnMap('${item.name}')" title="ส่องพิกัด" class="col-span-1 bg-gray-100 hover:bg-gray-200 text-gray-600 py-3 rounded-xl transition flex items-center justify-center shadow-sm">
+                                    <i class="fa-solid fa-eye"></i>
+                                </button>
+                                <button onclick="openExternalMap('${item.name}')" class="col-span-2 bg-yellow-400 hover:bg-yellow-500 text-gray-900 py-3 rounded-xl font-bold text-xs transition shadow-md active:scale-95">
+                                    <i class="fa-solid fa-location-arrow mr-1"></i> นำทาง
+                                </button>
+                                <button onclick="saveSpot('${item.name}')" class="col-span-1 border border-gray-200 rounded-xl hover:bg-yellow-50 transition flex items-center justify-center ${savedSpot === item.name ? 'text-yellow-500 border-yellow-400 bg-yellow-50' : 'text-gray-300'} shadow-sm">
+                                    <i class="fa-solid fa-bookmark"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // 1. ปุ่มส่อง: เปลี่ยน iframe ด้านบน
+        function previewOnMap(name) {
+            const mapFrame = document.getElementById('msuMap');
+            const query = encodeURIComponent(name + " มหาวิทยาลัยมหาสารคาม");
+            mapFrame.src = `https://www.google.com/maps?q=${query}&output=embed`;
+            window.scrollTo({ top: 150, behavior: 'smooth' });
+        }
+
+        // 2. ปุ่มนำทาง: เปิด Google Maps จริง
+        function openExternalMap(name) {
+            const query = encodeURIComponent(name + " มหาวิทยาลัยมหาสารคาม");
+            window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank');
+            
+            // แทรกซึม: แสดงป๊อปอัปถามสถานะหลังจากผู้ใช้นำทางไปแล้ว
+            setTimeout(() => {
+                document.getElementById('feedbackToast').style.display = 'block';
+            }, 3000);
+        }
+
+        function saveSpot(name) {
+            localStorage.setItem('myParkingMSU', name);
+            renderCards(buildings); 
+            updateSaveBar();
+            alert(`บันทึกว่าคุณจอดรถที่: ${name} แล้วครับ`);
+        }
+
+        function updateSaveBar() {
+            const saved = localStorage.getItem('myParkingMSU');
+            const bar = document.getElementById('saveSpotBar');
+            const text = document.getElementById('savedText');
+            if (saved) { text.innerText = saved; bar.classList.remove('hidden'); }
+            else { bar.classList.add('hidden'); }
+        }
+
+        function clearSavedSpot() {
+            localStorage.removeItem('myParkingMSU');
+            renderCards(buildings);
+            updateSaveBar();
+        }
+
+        function shareParking() {
+            const name = localStorage.getItem('myParkingMSU');
+            const text = `ฉันจอดรถไว้ที่: ${name} มมส.`;
+            navigator.clipboard.writeText(text).then(() => alert('คัดลอกข้อความแชร์พิกัดแล้ว!'));
+        }
+
+        function sendHeroFeedback() {
+            document.getElementById('feedbackToast').style.display = 'none';
+            alert("ยอดเยี่ยม! ข้อมูลของคุณช่วยเพื่อนนิสิตได้มากเลยครับ 🌟");
+        }
+
+        function filterCampus(campus) {
+            currentFilter = campus;
+            const btns = { 'all': 'btn-all', 'ขามเรียง': 'btn-new', 'ในเมือง': 'btn-old' };
+            Object.values(btns).forEach(id => document.getElementById(id).className = "bg-white text-gray-700 px-6 py-2 rounded-xl border font-bold hover:bg-gray-50 transition-all");
+            document.getElementById(btns[campus]).className = "bg-gray-800 text-white px-6 py-2 rounded-xl shadow-md font-bold transition-all";
+            const filtered = campus === 'all' ? buildings : buildings.filter(b => b.campus === campus);
+            renderCards(filtered);
+        }
+
+        function searchLocation() {
+            const term = document.getElementById('searchInput').value.toLowerCase();
+            const filtered = buildings.filter(b => (currentFilter === 'all' || b.campus === currentFilter) && 
+                (b.name.toLowerCase().includes(term) || b.keyword.includes(term)));
+            renderCards(filtered);
+        }
+
+        // Logic ทักทายตามเวลาจริง
+        const hour = new Date().getHours();
+        const mainGreeting = document.getElementById('timeGreeting');
+        if (hour < 12) mainGreeting.innerText = "เช้านี้เรียนตึกไหนดีครับ?";
+        else if (hour < 16) mainGreeting.innerText = "บ่ายนี้หาที่จอดร่มๆ กัน";
+        else mainGreeting.innerText = "เลิกเรียนแล้ว กลับบ้านปลอดภัยครับ";
+
+        renderCards(buildings);
+        updateSaveBar();
+    </script>
+</body>
+</html>
